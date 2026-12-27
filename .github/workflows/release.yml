@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build and package platform skills
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          VERSION="${VERSION#v}"
+          mkdir -p dist
+          for target in windows/amd64/x64 windows/arm64/arm64 linux/amd64/x64 linux/arm64/arm64 darwin/amd64/x64 darwin/arm64/arm64; do
+            IFS=/ read -r GOOS GOARCH ARCH <<< "$target"
+            EXT=""
+            if [ "$GOOS" = "windows" ]; then EXT=".exe"; fi
+            STAGING="dist/staging-$GOOS-$ARCH"
+            mkdir -p "$STAGING/tcpproxy"
+            GOOS="$GOOS" GOARCH="$GOARCH" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$STAGING/tcpproxy/tcpproxy$EXT" .
+            cp skill.md "$STAGING/tcpproxy/skill.md"
+            (cd "$STAGING" && zip -qr "../tcpproxy-$GOOS-$VERSION-$ARCH.zip" tcpproxy)
+            rm -rf "$STAGING"
+          done
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/*.zip --generate-notes
